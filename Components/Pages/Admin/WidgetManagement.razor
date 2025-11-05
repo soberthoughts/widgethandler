@@ -1,0 +1,300 @@
+@page "/admin/widgets"
+@using WidgetHandler.Models
+@using WidgetHandler.Services
+@using WidgetHandler.Data
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ApplicationDbContext> DbContextFactory
+@inject IWidgetCatalogService WidgetCatalogService
+@inject ITenantService TenantService
+@inject ILogger<WidgetManagement> Logger
+@rendermode InteractiveServer
+
+<PageTitle>Widget Management</PageTitle>
+
+<div class="container-fluid mt-4">
+    <h2>Widget Management</h2>
+    
+    <div class="row mt-4">
+        <div class="col-md-6">
+            <h4>Configure Widgets for Page</h4>
+            
+            <div class="mb-3">
+                <label class="form-label">Tenant</label>
+                <select class="form-select" value="@selectedTenantId" @onchange="OnTenantSelected">
+                    <option value="0">Select Tenant</option>
+                    @foreach (var tenant in tenants)
+                    {
+                        <option value="@tenant.Id">@tenant.Name (@tenant.Code)</option>
+                    }
+                </select>
+            </div>
+            
+            <div class="mb-3">
+                <label class="form-label">Page</label>
+                <select class="form-select" value="@selectedPageId" @onchange="OnPageSelected">
+                    <option value="0">Select Page</option>
+                    @foreach (var pageItem in pages)
+                    {
+                        <option value="@pageItem.Id">@pageItem.Name (@pageItem.Route)</option>
+                    }
+                </select>
+            </div>
+            
+            @if (selectedTenantId > 0 && selectedPageId > 0)
+            {
+                <div class="mb-3">
+                    <h5>Add Widget to Page</h5>
+                    <div class="input-group">
+                        <select class="form-select" @bind="selectedWidgetId">
+                            <option value="0">Select Widget</option>
+                            @foreach (var widget in availableWidgets)
+                            {
+                                <option value="@widget.Id">@widget.Name</option>
+                            }
+                        </select>
+                        <button class="btn btn-primary" @onclick="AddWidgetToPage">Add Widget</button>
+                    </div>
+                </div>
+            }
+        </div>
+        
+        <div class="col-md-6">
+            <h4>Current Page Widgets</h4>
+            
+            @if (pageWidgets.Any())
+            {
+                <div class="list-group">
+                    @foreach (var widget in pageWidgets.OrderBy(w => w.DisplayOrder))
+                    {
+                        <div class="list-group-item">
+                            <div class="d-flex justify-content-between align-items-start">
+                                <div class="flex-grow-1">
+                                    <h6>@widget.WidgetCatalog.Name</h6>
+                                    <small class="text-muted">Order: @widget.DisplayOrder</small>
+                                    <div class="form-check form-switch mt-2">
+                                        <input class="form-check-input" type="checkbox" 
+                                               checked="@widget.IsVisible" 
+                                               @onchange="@((e) => ToggleVisibility(widget, e.Value))" />
+                                        <label class="form-check-label">Visible</label>
+                                    </div>
+                                </div>
+                                <div>
+                                    <button class="btn btn-sm btn-outline-primary" @onclick="@(() => EditWidget(widget))">
+                                        Edit
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-danger" @onclick="@(() => RemoveWidget(widget))">
+                                        Remove
+                                    </button>
+                                </div>
+                            </div>
+                            
+                            @if (showEdit && editingWidget?.Id == widget.Id)
+                            {
+                                <div class="mt-3 p-3 bg-light">
+                                    <div class="mb-2">
+                                        <label class="form-label">Display Order</label>
+                                        <input type="number" class="form-control" @bind="editingWidget.DisplayOrder" />
+                                    </div>
+                                    <div class="mb-2">
+                                        <label class="form-label">Parameters (JSON)</label>
+                                        <textarea class="form-control" rows="5" @bind="editingParamsJson"></textarea>
+                                    </div>
+                                    <button class="btn btn-sm btn-success" @onclick="SaveWidget">Save</button>
+                                    <button class="btn btn-sm btn-secondary" @onclick="CancelEdit">Cancel</button>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            else if (selectedTenantId > 0 && selectedPageId > 0)
+            {
+                <p class="text-muted">No widgets configured for this page.</p>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<Tenant> tenants = new();
+    private List<Page> pages = new();
+    private List<WidgetCatalog> availableWidgets = new();
+    private List<TenantPageWidget> pageWidgets = new();
+    
+    private int selectedTenantId = 0;
+    private int selectedPageId = 0;
+    private int selectedWidgetId = 0;
+    
+    private bool showEdit = false;
+    private TenantPageWidget? editingWidget;
+    private string editingParamsJson = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        await using var context = await DbContextFactory.CreateDbContextAsync();
+        tenants = await context.Tenants.Where(t => t.IsActive).ToListAsync();
+        pages = await context.Pages.Where(p => p.IsActive).ToListAsync();
+        availableWidgets = (await WidgetCatalogService.GetAllWidgetsAsync()).ToList();
+    }
+
+    private async Task OnTenantSelected(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var tenantId))
+        {
+            selectedTenantId = tenantId;
+            await LoadPageWidgets();
+        }
+    }
+
+    private async Task OnPageSelected(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var pageId))
+        {
+            selectedPageId = pageId;
+            await LoadPageWidgets();
+        }
+    }
+
+    private async Task LoadPageWidgets()
+    {
+        if (selectedTenantId > 0 && selectedPageId > 0)
+        {
+            await using var context = await DbContextFactory.CreateDbContextAsync();
+            pageWidgets = await context.TenantPageWidgets
+                .Include(tpw => tpw.WidgetCatalog)
+                .Include(tpw => tpw.Page)
+                .Where(tpw => tpw.TenantId == selectedTenantId && tpw.PageId == selectedPageId)
+                .ToListAsync();
+        }
+        else
+        {
+            pageWidgets = new();
+        }
+    }
+
+    private async Task AddWidgetToPage()
+    {
+        if (selectedTenantId == 0 || selectedPageId == 0 || selectedWidgetId == 0)
+        {
+            return;
+        }
+
+        await using var context = await DbContextFactory.CreateDbContextAsync();
+
+        var existing = await context.TenantPageWidgets
+            .FirstOrDefaultAsync(tpw => tpw.TenantId == selectedTenantId 
+                                     && tpw.PageId == selectedPageId 
+                                     && tpw.WidgetCatalogId == selectedWidgetId);
+
+        if (existing != null)
+        {
+            Logger.LogWarning("Widget already exists on this page");
+            return;
+        }
+
+        var maxOrder = await context.TenantPageWidgets
+            .Where(tpw => tpw.TenantId == selectedTenantId && tpw.PageId == selectedPageId)
+            .Select(tpw => (int?)tpw.DisplayOrder)
+            .MaxAsync() ?? 0;
+
+        var widget = new TenantPageWidget
+        {
+            TenantId = selectedTenantId,
+            PageId = selectedPageId,
+            WidgetCatalogId = selectedWidgetId,
+            DisplayOrder = maxOrder + 1,
+            IsVisible = true,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        context.TenantPageWidgets.Add(widget);
+        await context.SaveChangesAsync();
+        
+        await LoadPageWidgets();
+        selectedWidgetId = 0;
+    }
+
+    private async Task RemoveWidget(TenantPageWidget widget)
+    {
+        await using var context = await DbContextFactory.CreateDbContextAsync();
+        
+        var widgetToRemove = await context.TenantPageWidgets
+            .FirstOrDefaultAsync(w => w.Id == widget.Id);
+        
+        if (widgetToRemove != null)
+        {
+            context.TenantPageWidgets.Remove(widgetToRemove);
+            await context.SaveChangesAsync();
+        }
+        
+        await LoadPageWidgets();
+    }
+
+    private void EditWidget(TenantPageWidget widget)
+    {
+        editingWidget = widget;
+        editingParamsJson = widget.ParamsJson ?? string.Empty;
+        showEdit = true;
+    }
+
+    private async Task SaveWidget()
+    {
+        if (editingWidget == null)
+        {
+            return;
+        }
+
+        await using var context = await DbContextFactory.CreateDbContextAsync();
+        
+        // Re-attach the entity to the new context
+        var widgetToUpdate = await context.TenantPageWidgets
+            .FirstOrDefaultAsync(w => w.Id == editingWidget.Id);
+        
+        if (widgetToUpdate != null)
+        {
+            widgetToUpdate.ParamsJson = editingParamsJson;
+            widgetToUpdate.DisplayOrder = editingWidget.DisplayOrder;
+            widgetToUpdate.UpdatedAt = DateTime.UtcNow;
+        }
+        
+        await context.SaveChangesAsync();
+        
+        CancelEdit();
+        await LoadPageWidgets();
+    }
+
+    private void CancelEdit()
+    {
+        showEdit = false;
+        editingWidget = null;
+        editingParamsJson = string.Empty;
+    }
+
+    private async Task ToggleVisibility(TenantPageWidget widget, object? value)
+    {
+        if (value is bool isVisible)
+        {
+            await using var context = await DbContextFactory.CreateDbContextAsync();
+            
+            var widgetToUpdate = await context.TenantPageWidgets
+                .FirstOrDefaultAsync(w => w.Id == widget.Id);
+            
+            if (widgetToUpdate != null)
+            {
+                widgetToUpdate.IsVisible = isVisible;
+                widgetToUpdate.UpdatedAt = DateTime.UtcNow;
+                await context.SaveChangesAsync();
+            }
+            
+            // Update local instance for UI
+            widget.IsVisible = isVisible;
+            widget.UpdatedAt = DateTime.UtcNow;
+        }
+    }
+}
+

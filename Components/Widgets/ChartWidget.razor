@@ -1,0 +1,79 @@
+@using WidgetHandler.Models
+@using Microsoft.AspNetCore.Components
+@using Microsoft.JSInterop
+@inject IJSRuntime JSRuntime
+
+<div class="card">
+    <div class="card-header">
+        <h5 class="mb-0">@Title</h5>
+    </div>
+    <div class="card-body">
+        <div class="chart-container" style="height: @Height;">
+            <canvas id="chart-@_chartId"></canvas>
+        </div>
+        @if (!string.IsNullOrEmpty(Description))
+        {
+            <p class="text-muted mt-2">@Description</p>
+        }
+    </div>
+</div>
+
+@implements IAsyncDisposable
+
+@code {
+    [Parameter] public TenantPageWidget? WidgetConfig { get; set; }
+    [Parameter] public string Title { get; set; } = "Chart Widget";
+    [Parameter] public string ChartType { get; set; } = "line";
+    [Parameter] public string Height { get; set; } = "300px";
+    [Parameter] public string Description { get; set; } = string.Empty;
+    [Parameter] public string? DataJson { get; set; }
+
+    private string _chartId = Guid.NewGuid().ToString("N")[..8];
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !string.IsNullOrEmpty(DataJson))
+        {
+            // Small delay to ensure DOM is ready
+            await Task.Delay(50);
+            try
+            {
+                await JSRuntime.InvokeVoidAsync("initChart", $"chart-{_chartId}", ChartType, DataJson);
+            }
+            catch (JSException ex)
+            {
+                Console.WriteLine($"Error initializing chart: {ex.Message}");
+            }
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Re-render chart when parameters change
+        if (!string.IsNullOrEmpty(DataJson))
+        {
+            await Task.Delay(50);
+            try
+            {
+                await JSRuntime.InvokeVoidAsync("initChart", $"chart-{_chartId}", ChartType, DataJson);
+            }
+            catch (JSException ex)
+            {
+                Console.WriteLine($"Error updating chart: {ex.Message}");
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("destroyChart", $"chart-{_chartId}");
+        }
+        catch
+        {
+            // Ignore errors during disposal
+        }
+    }
+}
+

@@ -1,0 +1,40 @@
+@page "/dynamic/{*route}"
+@using WidgetHandler.Components.Widgets
+@inject ITenantService TenantService
+@inject ILogger<DynamicPage> Logger
+
+<PageTitle>@(_pageName ?? "Dynamic Page")</PageTitle>
+
+<div class="container-fluid mt-4">
+    <h2>@(_pageName ?? "Dynamic Page")</h2>
+    
+    @if (_tenant != null)
+    {
+        <p class="text-muted">Tenant: @_tenant.Name (@_tenant.Code)</p>
+    }
+    
+    <DynamicWidgetRenderer PageRoute="@_pageRoute" TenantId="@_tenantId" />
+</div>
+
+@code {
+    [Parameter] public string? Route { get; set; }
+    
+    private string _pageRoute = string.Empty;
+    private string _pageName = "Dynamic Page";
+    private int? _tenantId;
+    private Models.Tenant? _tenant;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Normalize route - ensure it starts with /
+        _pageRoute = string.IsNullOrEmpty(Route) ? "/" : "/" + Route;
+        _pageName = string.IsNullOrEmpty(Route) ? "Home" : Route;
+        
+        // Get current tenant
+        _tenant = await TenantService.GetCurrentTenantAsync();
+        _tenantId = _tenant?.Id;
+        
+        Logger.LogInformation("Loading dynamic page: Route={Route}, Tenant={TenantId}", _pageRoute, _tenantId);
+    }
+}
+

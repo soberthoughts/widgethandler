@@ -1,0 +1,23 @@
+@page "/dashboard"
+@using WidgetHandler.Components.Widgets
+@inject ITenantService TenantService
+@rendermode InteractiveServer
+
+<PageTitle>Dashboard</PageTitle>
+
+<div class="container-fluid mt-4">
+    <h2>Dashboard</h2>
+    
+    <DynamicWidgetRenderer PageRoute="/dashboard" TenantId="@_tenantId" />
+</div>
+
+@code {
+    private int? _tenantId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var tenant = await TenantService.GetCurrentTenantAsync();
+        _tenantId = tenant?.Id;
+    }
+}
+

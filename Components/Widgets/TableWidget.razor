@@ -1,0 +1,63 @@
+@using WidgetHandler.Models
+@using Microsoft.AspNetCore.Components
+
+<div class="card">
+    <div class="card-header">
+        <h5 class="mb-0">@Title</h5>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-striped table-hover">
+                <thead>
+                    <tr>
+                        @foreach (var header in Headers)
+                        {
+                            <th>@header</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (DataRows != null && DataRows.Any())
+                    {
+                        @foreach (var row in DataRows)
+                        {
+                            <tr>
+                                @foreach (var cell in row)
+                                {
+                                    <td>@cell</td>
+                                }
+                            </tr>
+                        }
+                    }
+                    else
+                    {
+                        <tr>
+                            <td colspan="@Headers.Count" class="text-center text-muted">
+                                No data available
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (!string.IsNullOrEmpty(Description))
+        {
+            <p class="text-muted mt-2">@Description</p>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public TenantPageWidget? WidgetConfig { get; set; }
+    [Parameter] public string Title { get; set; } = "Table Widget";
+    [Parameter] public List<string> Headers { get; set; } = new();
+    [Parameter] public List<List<string>> DataRows { get; set; } = new();
+    [Parameter] public string Description { get; set; } = string.Empty;
+
+    protected override void OnInitialized()
+    {
+        // Parameters are now passed directly from DynamicWidgetRenderer
+        // Headers and DataRows are converted from JSON arrays automatically
+    }
+}
+

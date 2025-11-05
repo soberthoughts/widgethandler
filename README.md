@@ -1,169 +1,263 @@
-#  Architettura Dettagliata per Gestione Configurazioni Clienti senza Rebuild
+# WidgetHandler - Multi-Tenant Dynamic Widget System
 
-Questo progetto descrive una **soluzione architetturale completa** per gestire diverse configurazioni per ciascun cliente in un’applicazione web basata su **Blazor** (front-end) e **.NET / SQL Server** (back-end), con l’obiettivo di **evitare la necessità di ricompilare** la soluzione ogni volta che un cliente richiede modifiche o personalizzazioni.
+This project implements a complete multi-tenant architecture for managing Razor pages and components dynamically without requiring rebuilds or redeployments.
 
----
+## Architecture Overview
 
-##  Obiettivo e Contesto
+The solution allows each tenant (customer) to have a personalized set of widgets, pages, and features configured through a database, enabling runtime configuration changes without code modifications.
 
-Molti clienti richiedono un set personalizzato di funzionalità, schermate o parametri.  
-Ricompilare l’applicazione per ogni richiesta è costoso e soggetto a errori.  
+### Key Components
 
-🎯 **Obiettivo:** creare un sistema **multi-tenant** dove ogni cliente (*tenant*) dispone di una configurazione caricata **a runtime**, mantenendo un’unica codebase e un unico deploy.
+1. **Widget Catalog** - Registry of all available Blazor components
+2. **Database Models** - Tenant, Page, WidgetCatalog, TenantPageWidget, TenantFeature
+3. **Dynamic Widget Renderer** - Component that loads and renders widgets based on database configuration
+4. **Feature Gate Service** - Controls feature access per tenant
+5. **Admin Panel** - Web interface for managing widgets and features
+6. **Caching Layer** - Performance optimization with cache invalidation
 
----
+## Features
 
-##  Catalogo dei Componenti (Widget Catalog)
+- ✅ **Multi-Tenant Support** - Each tenant can have different widget configurations
+- ✅ **Dynamic Component Loading** - Widgets loaded at runtime using `DynamicComponent`
+- ✅ **Feature Gates** - Control feature access per tenant (both UI and API)
+- ✅ **Admin Interface** - Manage widgets and features without code changes
+- ✅ **Caching** - Memory cache with invalidation support
+- ✅ **Security** - Whitelist-based widget registration (only registered widgets can be loaded)
 
-Ogni componente Blazor (es. grafico, pannello, tabella) è registrato in un **catalogo** con una **chiave univoca** (`WidgetKey`).  
+## Project Structure
 
-Questa mappa consente di **istanziarli dinamicamente** in base alle configurazioni provenienti dal database.
-
-Esempio:
-
-| WidgetKey | TipoComponente                    | Descrizione               |
-|------------|-----------------------------------|----------------------------|
-| `chart.sales` | `Components.ChartSales`          | Grafico vendite            |
-| `panel.summary` | `Components.SummaryPanel`       | Pannello di riepilogo      |
-
----
-
-##  Struttura del Database
-
-Le seguenti tabelle permettono di definire la relazione tra clienti e configurazioni:
-
-| Tabella | Descrizione |
-|----------|--------------|
-| **Tenant** | Identifica il cliente |
-| **Page** | Definisce una pagina logica dell’app |
-| **TenantPageWidget** | Mappa i componenti attivi su ogni pagina per tenant |
-| **WidgetCatalog** | Lista whitelisted dei componenti disponibili |
-
-Campo importante:
-
-```sql
-ParamsJson NVARCHAR(MAX)
 ```
-👉 Contiene configurazioni specifiche (es. colore, titolo, parametri di query) per il widget.
-
----
-
-##  Rendering Dinamico in Blazor
-
-Un componente generico legge dal database i **widget da visualizzare** e li renderizza dinamicamente tramite:
-
-```razor
-<DynamicComponent Type="widgetType" Parameters="widgetParams" />
+WidgetHandler/
+├── Components/
+│   ├── Pages/
+│   │   ├── Admin/
+│   │   │   ├── WidgetManagement.razor    # Admin panel for widget configuration
+│   │   │   └── FeatureManagement.razor   # Admin panel for feature management
+│   │   ├── Dashboard.razor               # Example dashboard page
+│   │   └── DynamicPage.razor             # Generic dynamic page renderer
+│   └── Widgets/
+│       ├── DynamicWidgetRenderer.razor   # Core dynamic widget renderer
+│       ├── ChartWidget.razor             # Sample chart widget
+│       ├── TableWidget.razor             # Sample table widget
+│       ├── PanelWidget.razor             # Sample panel widget
+│       └── StatCardWidget.razor          # Sample stat card widget
+├── Controllers/
+│   └── ApiController.cs                  # Example API with feature gates
+├── Data/
+│   ├── ApplicationDbContext.cs           # EF Core DbContext
+│   └── DatabaseSeeder.cs                 # Database seeding
+├── Models/
+│   ├── Tenant.cs
+│   ├── Page.cs
+│   ├── WidgetCatalog.cs
+│   ├── TenantPageWidget.cs
+│   └── TenantFeature.cs
+├── Services/
+│   ├── IWidgetCatalogService.cs
+│   ├── WidgetCatalogService.cs
+│   ├── IFeatureGateService.cs
+│   ├── FeatureGateService.cs
+│   ├── ITenantService.cs
+│   └── TenantService.cs
+└── Attributes/
+    └── FeatureGateAttribute.cs           # Attribute for API feature control
 ```
 
-I tipi sono risolti tramite il `WidgetCatalog`, garantendo sicurezza e controllo centralizzato.
+## Getting Started
 
----
+### Prerequisites
 
-##  Feature Gate e Controllo Lato API
+- .NET 8.0 SDK
+- SQLite (included, or configure SQL Server in `Program.cs`)
 
-Per gestire la logica lato server, si introduce un servizio:
+### Installation
+
+1. **Restore NuGet packages:**
+   ```bash
+   dotnet restore
+   ```
+
+2. **Run the application:**
+   ```bash
+   dotnet run
+   ```
+
+3. **Access the application:**
+   - Home: `https://localhost:5001` (or the port shown in console)
+   - Dashboard: `https://localhost:5001/dashboard`
+   - Admin - Widget Management: `https://localhost:5001/admin/widgets`
+   - Admin - Feature Management: `https://localhost:5001/admin/features`
+
+### Database
+
+The application uses SQLite by default (file: `widgethandler.db`). The database is automatically created and seeded on first run.
+
+To use SQL Server instead, update `Program.cs`:
 
 ```csharp
-public interface IFeatureGate
+builder.Services.AddDbContext<ApplicationDbContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+```
+
+And add the connection string to `appsettings.json`:
+
+```json
 {
-    bool IsEnabled(string tenantId, string featureKey);
+  "ConnectionStrings": {
+    "DefaultConnection": "Server=(localdb)\\mssqllocaldb;Database=WidgetHandler;Trusted_Connection=True;"
+  }
 }
 ```
 
-- Usabile come **attributo su controller API**
-- Permette di **abilitare/disabilitare** funzioni specifiche per tenant  
-- Supporta caching e controlli runtime
+## Usage
 
-Esempio:
+### 1. Using Dynamic Widget Renderer
 
-```csharp
-[FeatureGate("ExportToExcel")]
-public IActionResult Export() { ... }
+In any Razor page, use the `DynamicWidgetRenderer` component:
+
+```razor
+@page "/mypage"
+<DynamicWidgetRenderer PageRoute="/mypage" TenantId="@tenantId" />
 ```
 
----
+### 2. Registering New Widgets
 
-##  Pannello Amministrativo
+In `Program.cs` or during application startup, register widgets:
 
-Un **pannello di amministrazione** consente di:
+```csharp
+await widgetCatalogService.RegisterWidgetAsync(
+    "MyCustomWidget",
+    typeof(MyCustomWidget),
+    "My Custom Widget",
+    "Description of my widget",
+    """{"DefaultParam": "value"}"""
+);
+```
 
-- Gestire layout e visibilità dei componenti  
-- Aggiornare parametri JSON  
-- Applicare modifiche in tempo reale (senza deploy)
+### 3. Using Feature Gates in API
 
-⚙️ Le modifiche vengono scritte nel database e, al salvataggio, invalidano la cache del tenant.
+#### Using Attribute:
 
----
+```csharp
+[HttpGet("export")]
+[FeatureGate("ExportData")]
+public async Task<IActionResult> ExportData()
+{
+    // This endpoint is only accessible if ExportData feature is enabled
+    return Ok();
+}
+```
 
-##  Caching e Invalidazione
+#### Manual Check:
 
-Per migliorare le performance:
+```csharp
+var tenant = await _tenantService.GetCurrentTenantAsync();
+var isEnabled = await _featureGateService.IsFeatureEnabledAsync(tenant.Id, "FeatureKey");
+if (!isEnabled)
+{
+    return Forbid();
+}
+```
 
-- Configurazioni cache-ate in **IMemoryCache** o **Redis**
-- Alla modifica layout/feature → **cache invalidata**
-- In scenari distribuiti, si può usare un **canale Redis Pub/Sub** per la sincronizzazione tra nodi
+### 4. Creating Custom Widgets
 
----
+Create a new Razor component that accepts a `WidgetConfig` parameter:
 
-##  Sicurezza e Governance
+```razor
+@using WidgetHandler.Models
 
-🔐 **Regole principali:**
+<div class="card">
+    <div class="card-body">
+        <h5>@Title</h5>
+        <p>@Content</p>
+    </div>
+</div>
 
-- Ogni `WidgetKey` deve esistere in `WidgetCatalog` (**whitelist**)  
-- Non è permesso istanziare **tipi arbitrari** dal database  
-- Lato API, tutte le funzionalità devono passare da **FeatureGate**  
-- Ogni caricamento dinamico deve essere **loggato** per audit/debug  
+@code {
+    [Parameter] public TenantPageWidget? WidgetConfig { get; set; }
+    [Parameter] public string Title { get; set; } = "Default Title";
+    [Parameter] public string Content { get; set; } = string.Empty;
 
----
+    protected override void OnInitialized()
+    {
+        // Parse parameters from WidgetConfig.ParamsJson
+        if (WidgetConfig != null && !string.IsNullOrEmpty(WidgetConfig.ParamsJson))
+        {
+            // Deserialize and apply parameters
+        }
+    }
+}
+```
 
-##  Vantaggi della Soluzione
+Register it in `Program.cs` or `DatabaseSeeder.cs`.
 
-✅ Nessun rebuild o deploy per modifiche clienti  
-✅ Gestione centralizzata e runtime delle funzionalità  
-✅ Elevata riusabilità di codice e componenti  
-✅ Configurazioni per-tenant gestite da DB o pannello  
-✅ Scalabilità e compatibilità cloud (Azure, AWS, Docker)
+## Admin Panel
 
----
+### Widget Management (`/admin/widgets`)
 
-##  Roadmap di Implementazione
+- Select a tenant and page
+- Add widgets to pages
+- Configure widget parameters (JSON)
+- Set display order
+- Toggle visibility
+- Edit or remove widgets
 
-| Fase | Descrizione |
-|------|--------------|
-| **Fase 1** | Creazione tabelle e struttura dati base |
-| **Fase 2** | Implementazione `WidgetCatalog` e primi componenti dinamici |
-| **Fase 3** | Componente Blazor per rendering dinamico (`DynamicComponent`) |
-| **Fase 4** | Servizio `FeatureGate` per controlli logici/API |
-| **Fase 5** | Creazione pannello admin per layout e parametri |
-| **Fase 6** | Aggiunta caching, invalidazione e log di audit |
-| **Fase 7** | Testing multi-tenant e rollout progressivo ai clienti |
+### Feature Management (`/admin/features`)
 
----
+- Select a tenant
+- Add features
+- Enable/disable features
+- Configure feature parameters
 
-##  Tecnologie Chiave
+## Database Schema
 
-- **Frontend:** Blazor WebAssembly / Server  
-- **Backend:** .NET 8, ASP.NET Core, C#  
-- **Database:** SQL Server  
-- **Cache:** IMemoryCache / Redis  
-- **Deploy:** Docker / Azure App Service  
+### Tenants
+- Stores tenant information (name, code, active status)
 
----
+### Pages
+- Defines available pages/routes in the application
 
-##  Esempio di Flusso
+### WidgetCatalog
+- Registry of all available widgets
+- Contains widget key, component type name, and metadata
 
-1. L’utente accede → tenant identificato da dominio o claim JWT  
-2. Il sistema carica la configurazione del tenant dal DB o cache  
-3. I widget vengono renderizzati dinamicamente  
-4. Le API rispettano i `FeatureGate` attivi  
-5. Gli admin modificano configurazioni via pannello → cache invalidata
+### TenantPageWidget
+- Links tenants, pages, and widgets
+- Stores widget-specific parameters (JSON)
+- Controls display order and visibility
 
----
+### TenantFeature
+- Feature flags per tenant
+- Stores feature configuration (JSON)
 
-##  Conclusione
+## Security Considerations
 
-Questa architettura permette di:
-- **personalizzare dinamicamente** l’esperienza utente per ogni cliente  
-- **ridurre i costi operativi** eliminando i rebuild  
-- **aumentare la scalabilità** e la manutenibilità del sistema  
+1. **Widget Whitelist** - Only widgets registered in `WidgetCatalog` can be loaded
+2. **Type Validation** - Widget types are validated before instantiation
+3. **Feature Gates** - API endpoints protected by feature gates
+4. **Audit Logging** - Widget loading and feature checks are logged
+
+## Caching
+
+- Widget configurations are cached in memory (10 minutes)
+- Feature flags are cached (15 minutes)
+- Cache is invalidated when configurations change
+- For distributed scenarios, consider Redis cache
+
+## Roadmap
+
+- [x] Phase 1: Database models and structure
+- [x] Phase 2: Widget catalog and registration
+- [x] Phase 3: Dynamic component rendering
+- [x] Phase 4: Feature gate service
+- [x] Phase 5: Admin panel
+- [x] Phase 6: Caching and invalidation
+- [ ] Phase 7: Enhanced testing and documentation
+- [ ] Phase 8: Redis cache support
+- [ ] Phase 9: Widget preview in admin panel
+- [ ] Phase 10: Version control for widget configurations
+
+## License
+
+This is a sample project for demonstration purposes.
+

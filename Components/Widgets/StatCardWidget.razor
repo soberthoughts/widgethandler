@@ -1,0 +1,43 @@
+@using WidgetHandler.Models
+@using Microsoft.AspNetCore.Components
+
+<div class="card @CardClass">
+    <div class="card-body">
+        <div class="d-flex justify-content-between align-items-start">
+            <div>
+                <h6 class="text-muted mb-2">@Label</h6>
+                <h3 class="mb-0">@Value</h3>
+                @if (!string.IsNullOrEmpty(ChangeText))
+                {
+                    <small class="@ChangeClass">
+                        <i class="@ChangeIcon"></i> @ChangeText
+                    </small>
+                }
+            </div>
+            @if (!string.IsNullOrEmpty(Icon))
+            {
+                <div class="text-muted" style="font-size: 2rem;">
+                    <i class="@Icon"></i>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public TenantPageWidget? WidgetConfig { get; set; }
+    [Parameter] public string Label { get; set; } = "Statistic";
+    [Parameter] public string Value { get; set; } = "0";
+    [Parameter] public string? ChangeText { get; set; }
+    [Parameter] public string ChangeClass { get; set; } = "text-success";
+    [Parameter] public string ChangeIcon { get; set; } = "bi bi-arrow-up";
+    [Parameter] public string? Icon { get; set; }
+    [Parameter] public string CardClass { get; set; } = "border-0 shadow-sm";
+
+    protected override void OnInitialized()
+    {
+        // Parameters are now passed directly from DynamicWidgetRenderer
+        // No need to parse JSON here anymore
+    }
+}
+

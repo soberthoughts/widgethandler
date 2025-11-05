@@ -1,0 +1,48 @@
+@using WidgetHandler.Models
+@using Microsoft.AspNetCore.Components
+
+<div class="card @CardClass">
+    @if (!string.IsNullOrEmpty(Title))
+    {
+        <div class="card-header">
+            <h5 class="mb-0">@Title</h5>
+        </div>
+    }
+    <div class="card-body">
+        @if (!string.IsNullOrEmpty(Content))
+        {
+            <p>@Content</p>
+        }
+        @if (ChildContent != null)
+        {
+            @ChildContent
+        }
+        @if (!string.IsNullOrEmpty(Description))
+        {
+            <p class="text-muted small">@Description</p>
+        }
+    </div>
+    @if (!string.IsNullOrEmpty(FooterText))
+    {
+        <div class="card-footer">
+            <small class="text-muted">@FooterText</small>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public TenantPageWidget? WidgetConfig { get; set; }
+    [Parameter] public string Title { get; set; } = string.Empty;
+    [Parameter] public string Content { get; set; } = string.Empty;
+    [Parameter] public string Description { get; set; } = string.Empty;
+    [Parameter] public string FooterText { get; set; } = string.Empty;
+    [Parameter] public string CardClass { get; set; } = string.Empty;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    protected override void OnInitialized()
+    {
+        // Parameters are now passed directly from DynamicWidgetRenderer
+        // No need to parse JSON here anymore
+    }
+}
+

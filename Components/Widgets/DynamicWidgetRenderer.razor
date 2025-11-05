@@ -1,0 +1,279 @@
+@using WidgetHandler.Models
+@using WidgetHandler.Services
+@using Microsoft.AspNetCore.Components
+@inject ITenantService TenantService
+@inject IWidgetCatalogService WidgetCatalogService
+@inject ILogger<DynamicWidgetRenderer> Logger
+
+@if (_tenant == null)
+{
+    <div class="alert alert-warning">Tenant not found. Please specify a tenant.</div>
+}
+else if (!_widgets.Any())
+{
+    <div class="alert alert-info">No widgets configured for this page.</div>
+}
+else
+{
+    @foreach (var widgetConfig in _widgets)
+    {
+        // Use pre-loaded widget types dictionary to avoid concurrent DbContext access
+        var widgetKey = widgetConfig.WidgetCatalog.WidgetKey;
+        var widgetType = _widgetTypes.ContainsKey(widgetKey) ? _widgetTypes[widgetKey] : null;
+        
+        @if (widgetType == null)
+        {
+            <div class="alert alert-danger">
+                Widget type not found: @widgetKey
+            </div>
+            Logger.LogWarning("Widget type not found: {WidgetKey}", widgetKey);
+        }
+        else
+        {
+            <div class="widget-container mb-4" data-widget-key="@widgetKey">
+                <DynamicComponent 
+                    Type="@widgetType" 
+                    Parameters="@GetWidgetParameters(widgetConfig)" />
+            </div>
+        }
+    }
+}
+
+@code {
+    [Parameter] public string PageRoute { get; set; } = string.Empty;
+    [Parameter] public int? TenantId { get; set; }
+
+    private Tenant? _tenant;
+    private IEnumerable<TenantPageWidget> _widgets = Enumerable.Empty<TenantPageWidget>();
+    private Dictionary<string, Type> _widgetTypes = new();
+    private readonly SemaphoreSlim _loadingSemaphore = new(1, 1);
+    private bool _isLoading = false;
+    private string _lastLoadedRoute = string.Empty;
+    private int _lastLoadedTenantId = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadWidgetsAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Only reload if route or tenant changed
+        if (_lastLoadedRoute != PageRoute || _lastLoadedTenantId != (TenantId ?? 0))
+        {
+            await LoadWidgetsAsync();
+        }
+    }
+
+    private async Task LoadWidgetsAsync()
+    {
+        // Prevent concurrent calls to this method
+        if (_isLoading)
+        {
+            return;
+        }
+
+        await _loadingSemaphore.WaitAsync();
+        try
+        {
+            _isLoading = true;
+
+            // Load tenant first
+            if (_tenant == null || _tenant.Id != (TenantId ?? 0))
+            {
+                _tenant = TenantId.HasValue 
+                    ? await TenantService.GetTenantAsync(TenantId.Value)
+                    : await TenantService.GetCurrentTenantAsync();
+            }
+
+            // Load widgets only if tenant is available and route is set
+            if (_tenant != null && !string.IsNullOrEmpty(PageRoute))
+            {
+                _widgets = await TenantService.GetPageWidgetsAsync(_tenant.Id, PageRoute);
+                Logger.LogInformation("Loaded {Count} widgets for page {PageRoute}", _widgets.Count(), PageRoute);
+                
+                // Update last loaded values
+                _lastLoadedRoute = PageRoute;
+                _lastLoadedTenantId = _tenant.Id;
+                
+                // Pre-load widget types after widgets are loaded
+                await PreloadWidgetTypesAsync();
+            }
+            else
+            {
+                _widgets = Enumerable.Empty<TenantPageWidget>();
+                _widgetTypes.Clear();
+            }
+        }
+        finally
+        {
+            _isLoading = false;
+            _loadingSemaphore.Release();
+        }
+    }
+
+    private async Task PreloadWidgetTypesAsync()
+    {
+        // Pre-load all widget types BEFORE rendering to avoid concurrent DbContext access
+        // Load all types in a single operation to avoid multiple concurrent calls
+        var widgetKeys = _widgets
+            .Select(w => w.WidgetCatalog.WidgetKey)
+            .Distinct()
+            .ToList();
+
+        _widgetTypes = new Dictionary<string, Type>();
+        
+        foreach (var widgetKey in widgetKeys)
+        {
+            // Get widget type and cache it in local dictionary
+            // This is called once before rendering, so no concurrency issues
+            var widgetType = WidgetCatalogService.GetWidgetType(widgetKey);
+            if (widgetType != null)
+            {
+                _widgetTypes[widgetKey] = widgetType;
+            }
+        }
+
+        await Task.CompletedTask;
+    }
+
+    private Dictionary<string, object?> GetWidgetParameters(TenantPageWidget widgetConfig)
+    {
+        var parameters = new Dictionary<string, object?>
+        {
+            { "WidgetConfig", widgetConfig }
+        };
+
+        // Parse JSON parameters if provided
+        if (!string.IsNullOrWhiteSpace(widgetConfig.ParamsJson))
+        {
+            try
+            {
+                var jsonDocument = System.Text.Json.JsonDocument.Parse(widgetConfig.ParamsJson);
+                
+                if (jsonDocument.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object)
+                {
+                    foreach (var property in jsonDocument.RootElement.EnumerateObject())
+                    {
+                        // Convert JsonElement to appropriate .NET type
+                        parameters[property.Name] = ConvertJsonElement(property.Value);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "Error parsing widget parameters for {WidgetKey}", 
+                    widgetConfig.WidgetCatalog.WidgetKey);
+            }
+        }
+
+        return parameters;
+    }
+
+    private object? ConvertJsonElement(System.Text.Json.JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case System.Text.Json.JsonValueKind.String:
+                return element.GetString();
+            case System.Text.Json.JsonValueKind.Number:
+                // Try to preserve as int if possible, otherwise double
+                if (element.TryGetInt32(out int intValue))
+                    return intValue;
+                if (element.TryGetInt64(out long longValue))
+                    return longValue;
+                return element.GetDouble();
+            case System.Text.Json.JsonValueKind.True:
+                return true;
+            case System.Text.Json.JsonValueKind.False:
+                return false;
+            case System.Text.Json.JsonValueKind.Null:
+                return null;
+            case System.Text.Json.JsonValueKind.Array:
+                // Convert array to appropriate list type
+                // First, check if it's a list of strings
+                var allStrings = true;
+                var stringList = new List<string>();
+                foreach (var item in element.EnumerateArray())
+                {
+                    if (item.ValueKind == System.Text.Json.JsonValueKind.String)
+                    {
+                        stringList.Add(item.GetString() ?? string.Empty);
+                    }
+                    else
+                    {
+                        allStrings = false;
+                        break;
+                    }
+                }
+                
+                if (allStrings && stringList.Count > 0)
+                {
+                    return stringList;
+                }
+                
+                // Check if it's a list of arrays (for nested lists like DataRows)
+                var allArrays = true;
+                var arrayList = new List<List<string>>();
+                foreach (var item in element.EnumerateArray())
+                {
+                    if (item.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    {
+                        var innerList = new List<string>();
+                        var innerAllStrings = true;
+                        foreach (var innerItem in item.EnumerateArray())
+                        {
+                            if (innerItem.ValueKind == System.Text.Json.JsonValueKind.String)
+                            {
+                                innerList.Add(innerItem.GetString() ?? string.Empty);
+                            }
+                            else
+                            {
+                                innerAllStrings = false;
+                                break;
+                            }
+                        }
+                        
+                        if (innerAllStrings)
+                        {
+                            arrayList.Add(innerList);
+                        }
+                        else
+                        {
+                            allArrays = false;
+                            break;
+                        }
+                    }
+                    else
+                    {
+                        allArrays = false;
+                        break;
+                    }
+                }
+                
+                if (allArrays && arrayList.Count > 0)
+                {
+                    return arrayList;
+                }
+                
+                // Generic list for other types
+                var list = new List<object?>();
+                foreach (var item in element.EnumerateArray())
+                {
+                    list.Add(ConvertJsonElement(item));
+                }
+                return list;
+            case System.Text.Json.JsonValueKind.Object:
+                // Convert object to dictionary
+                var dict = new Dictionary<string, object?>();
+                foreach (var prop in element.EnumerateObject())
+                {
+                    dict[prop.Name] = ConvertJsonElement(prop.Value);
+                }
+                return dict;
+            default:
+                return element.GetRawText();
+        }
+    }
+}
+
