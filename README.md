@@ -1,6 +1,6 @@
 #  Architettura Dettagliata per Gestione Configurazioni Clienti senza Rebuild
 
-Questo documento descrive una **soluzione architetturale completa** per gestire diverse configurazioni per ciascun cliente in un’applicazione web basata su **Blazor** (front-end) e **.NET / SQL Server** (back-end), con l’obiettivo di **evitare la necessità di ricompilare** la soluzione ogni volta che un cliente richiede modifiche o personalizzazioni.
+Questo progetto descrive una **soluzione architetturale completa** per gestire diverse configurazioni per ciascun cliente in un’applicazione web basata su **Blazor** (front-end) e **.NET / SQL Server** (back-end), con l’obiettivo di **evitare la necessità di ricompilare** la soluzione ogni volta che un cliente richiede modifiche o personalizzazioni.
 
 ---
 
